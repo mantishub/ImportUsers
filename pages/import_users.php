@@ -4,6 +4,8 @@
 # Licensed under the MIT license
 #
 
+use Mantis\Exceptions\ClientException;
+
 require_once( 'core.php' );
 require_api( 'category_api.php' );
 require_api( 'database_api.php' );
@@ -33,7 +35,7 @@ $t_real_import_file = realpath( $f_import_file );
 if( $t_temp_dir === false
 	|| $t_real_import_file === false
 	|| stripos( $t_real_import_file, $t_temp_dir . DIRECTORY_SEPARATOR ) !== 0 ) {
-	trigger_error( ERROR_ACCESS_DENIED, ERROR );
+	throw new ClientException( 'Invalid import file path', ERROR_ACCESS_DENIED );
 }
 
 $t_file_content = read_csv_file( $t_real_import_file );
