@@ -1,12 +1,14 @@
- <?php
+<?php
 #
 # Copyright (c) 2016 MantisHub
 # Licensed under the MIT license
 #
 
 require_once( 'core.php' );
+require_api( 'session_api.php' );
 plugin_require_api( 'core/import_users_api.php' );
 
+auth_reauthenticate();
 access_ensure_global_level( ADMINISTRATOR );
 
 form_security_validate( 'plugin_import_users' );
@@ -72,7 +74,15 @@ if( is_writable( $f_import_file ['tmp_name'] ) ) {
 
 // Move file
 $t_file_name = tempnam( dirname ( $f_import_file ['tmp_name'] ), 'tmp' );
-move_uploaded_file( $f_import_file ['tmp_name'], $t_file_name );
+if( $t_file_name === false || !move_uploaded_file( $f_import_file ['tmp_name'], $t_file_name ) ) {
+	if( $t_file_name !== false && file_exists( $t_file_name ) ) {
+		@unlink( $t_file_name );
+	}
+	plugin_error( 'ERROR_FILE_UPLOAD', ERROR );
+}
+
+$t_import_token = bin2hex( random_bytes( 16 ) );
+session_set( 'plugin_ImportUsers_file_' . $t_import_token, $t_file_name );
 
 form_security_purge( 'plugin_import_users' );
 ?>
@@ -139,8 +149,8 @@ foreach ( $t_file_content as &$t_file_line ) {
 				if( is_blank( $t_element ) ) {
 					echo '<td><font color="green">' . plugin_lang_get( 'auto_generate' ) . '</font></td>';
 				} else {
-				    echo '<td>' . prepare_output( $t_element ) . '</td>';
-			    }
+					echo '<td>********</td>';
+				}
 
 				continue;
 			}
@@ -179,9 +189,8 @@ foreach ( $t_file_content as &$t_file_line ) {
 			<div class="widget-toolbox padding-8 clearfix">
 			<form method="post" action="<?php echo $t_import_it ?>">
 				<?php echo form_security_field( 'plugin_import_users_col_set' ) ?>
-				<input type="hidden" name="edt_cell_separator" value="<?php echo string_html_specialchars( $t_separator ) ?>" /> 
-				<input type="hidden" name="import_file" value="<?php echo string_html_specialchars( $t_file_name ) ?>" /> 
-				<input type="hidden" name="import_column_count" value="<?php echo $t_column_count ?>" /> 
+				<input type="hidden" name="edt_cell_separator" value="<?php echo string_attribute( $t_separator ) ?>" /> 
+				<input type="hidden" name="import_token" value="<?php echo string_attribute( $t_import_token ) ?>" /> 
 				<input type="hidden" name="invite_emails" value="<?php echo $f_invite_emails ?>" /> 
 				<input type="submit" id="importForm" class="btn btn-primary btn-white btn-sm btn-round" value="<?php echo plugin_lang_get( 'file_button' ) ?>" />
 			</form>

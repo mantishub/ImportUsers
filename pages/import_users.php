@@ -9,36 +9,56 @@ use Mantis\Exceptions\ClientException;
 require_once( 'core.php' );
 require_api( 'category_api.php' );
 require_api( 'database_api.php' );
+require_api( 'email_api.php' );
+require_api( 'session_api.php' );
 require_api( 'user_api.php' );
 require_api( 'bug_api.php' );
 
 plugin_require_api( 'core/import_users_api.php' );
-access_ensure_project_level( ADMINISTRATOR );
+auth_reauthenticate();
+access_ensure_global_level( ADMINISTRATOR );
 
 form_security_validate( 'plugin_import_users_col_set' );
 
-layout_page_header( plugin_lang_get( 'import_users' ) );
-layout_page_begin();
-
-$f_import_file = gpc_get_string( 'import_file' );
+$f_import_token = gpc_get_string( 'import_token' );
 $f_separator = gpc_get_string( 'edt_cell_separator' );
-$f_column_count = gpc_get_string( 'import_column_count' ) + 1;
 $f_invite_emails = gpc_get_bool( 'invite_emails' );
 
-# Validate the import file path is within the PHP temp directory to prevent path traversal.
+if( !preg_match( '/^[0-9a-f]{32}$/', $f_import_token ) ) {
+	throw new ClientException( 'Invalid import token', ERROR_ACCESS_DENIED );
+}
+
+$t_session_key = 'plugin_ImportUsers_file_' . $f_import_token;
+$t_import_file = session_get( $t_session_key, null );
+session_delete( $t_session_key );
+
+if( empty( $t_import_file ) || !is_string( $t_import_file ) ) {
+	throw new ClientException( 'Invalid import token', ERROR_ACCESS_DENIED );
+}
+
+# Validate the resolved import file path is within the PHP temp directory as defense-in-depth.
 # Use upload_tmp_dir when set (it can differ from sys_get_temp_dir on some configurations).
 # stripos gives case-insensitive comparison needed on Windows; DIRECTORY_SEPARATOR prevents
 # a path like /tmpEvil from matching a prefix of /tmp.
 $t_upload_tmp_dir = ini_get( 'upload_tmp_dir' );
 $t_temp_dir = realpath( is_blank( $t_upload_tmp_dir ) ? sys_get_temp_dir() : $t_upload_tmp_dir );
-$t_real_import_file = realpath( $f_import_file );
+$t_real_import_file = realpath( $t_import_file );
 if( $t_temp_dir === false
 	|| $t_real_import_file === false
 	|| stripos( $t_real_import_file, $t_temp_dir . DIRECTORY_SEPARATOR ) !== 0 ) {
 	throw new ClientException( 'Invalid import file path', ERROR_ACCESS_DENIED );
 }
 
-$t_file_content = read_csv_file( $t_real_import_file );
+try {
+	$t_file_content = read_csv_file( $t_real_import_file );
+} finally {
+	if( is_file( $t_real_import_file ) ) {
+		@unlink( $t_real_import_file );
+	}
+}
+
+layout_page_header( plugin_lang_get( 'import_users' ) );
+layout_page_begin();
 
 $t_columns_lables = array();
 $users_info = array();
@@ -91,14 +111,18 @@ foreach( $t_file_content as &$t_file_line ) {
 			$error_message[] = plugin_lang_get( 'username_unique_error' );
 		}
 
-		if( !is_blank( $users_info[COLUMN_EMAIL_ADDRESS] ) ) {
-				if( !email_is_valid( $users_info[COLUMN_EMAIL_ADDRESS] ) ) {
-					$error_message[] = plugin_lang_get( 'email_vaild_error' );
-				}
+		if( is_blank( $users_info[COLUMN_EMAIL_ADDRESS] ) ) {
+			if( OFF == config_get( 'allow_blank_email' ) ) {
+				$error_message[] = plugin_lang_get( 'email_vaild_error' );
+			}
+		} else {
+			if( !email_is_valid( $users_info[COLUMN_EMAIL_ADDRESS] ) || email_is_disposable( $users_info[COLUMN_EMAIL_ADDRESS] ) ) {
+				$error_message[] = plugin_lang_get( 'email_vaild_error' );
+			}
 
-				if( !user_is_email_unique( $users_info[COLUMN_EMAIL_ADDRESS] ) ) {
-					$error_message[] = plugin_lang_get( 'email_unique_error' );
-				}
+			if( !user_is_email_unique( $users_info[COLUMN_EMAIL_ADDRESS] ) ) {
+				$error_message[] = plugin_lang_get( 'email_unique_error' );
+			}
 		}
 
 		if ( is_blank( $users_info[COLUMN_PASSWORD] ) ) {
@@ -151,6 +175,7 @@ form_security_purge( 'plugin_import_users_col_set' );
 
 <?php
 // Display file lines
+$t_column_count = count( $t_columns_lables ) + 1;
 $firstline_skip = true;
 $t_display_max = 20;
 $i = -2;
@@ -167,7 +192,7 @@ foreach( $t_file_content as &$t_file_line ) {
 
 	// Still more lines (add "...")
 	if( --$t_display_max < 0 ) {
-		echo str_repeat( '<td>&hellip;</td>', $f_column_count );
+		echo str_repeat( '<td>&hellip;</td>', $t_column_count );
 		echo '</tr>';
 		break;
 	} else {
@@ -193,7 +218,7 @@ foreach( $t_file_content as &$t_file_line ) {
 				if( is_blank( $t_element ) ) {
 					echo '<td><font color="green">' . plugin_lang_get( 'auto_generate' ) . '</font></td>';
 				} else {
-					echo '<td>' . prepare_output( $t_element ) . '</td>';
+					echo '<td>********</td>';
 				}
 				continue;
 			}
