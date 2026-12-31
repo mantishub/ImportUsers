@@ -4,6 +4,9 @@
 # Licensed under the MIT license
 #
 
+use Mantis\Exceptions\ClientException;
+
+require_api( 'email_api.php' );
 require_api( 'user_api.php' );
 
 # Column Names
@@ -69,42 +72,23 @@ function csv_user_create(
 	$p_username, $p_password, $p_email = '', $p_access_level = null, $p_protected = false,
 	$p_enabled = true, $p_realname = '', $p_invite_emails = false, $p_admin_name = '' ) {
 
-	$t_password = auth_process_plain_password( $p_password );
-
-	$c_enabled = (bool)$p_enabled;
-
-	$t_cookie_string = auth_generate_unique_cookie_string();
-
-	$t_query = 'INSERT INTO {user}
-				    ( username, email, password, date_created, last_visit,
-				     enabled, access_level, login_count, cookie_string, realname )
-				  VALUES
-				    ( ' . db_param() . ', ' . db_param() . ', ' . db_param() . ', ' . db_param() . ', ' . db_param()  . ',
-				     ' . db_param() . ',' . db_param() . ',' . db_param() . ',' . db_param() . ', ' . db_param() . ')';
-	db_query(
-		$t_query, array( $p_username, $p_email, $t_password, db_now(), db_now(), $c_enabled,
-			(int)$p_access_level, 0, $t_cookie_string, $p_realname ) );
-
-	# Create preferences for the user
-	$t_user_id = db_insert_id( db_get_table( 'user' ) );
-
-	# Users are added with protected set to FALSE in order to be able to update
-	# preferences.  Now set the real value of protected.
-	if( $p_protected ) {
-		user_set_field( $t_user_id, 'protected', (bool)$p_protected );
+	if( is_blank( $p_email ) && OFF == config_get( 'allow_blank_email' ) ) {
+		throw new ClientException( 'Email cannot be blank.', ERROR_EMAIL_INVALID );
 	}
 
-	# Send notification email
-	if( $c_enabled ) {
-		if( $p_invite_emails ) {
-			$t_confirm_hash = auth_generate_confirm_hash( $t_user_id );
-			token_set( TOKEN_ACCOUNT_ACTIVATION, $t_confirm_hash, TOKEN_EXPIRY_ACCOUNT_ACTIVATION, $t_user_id );
-			email_signup( $t_user_id, $t_confirm_hash, $p_admin_name );
-		}
-	}
+	email_ensure_valid( $p_email );
+	email_ensure_not_disposable( $p_email );
 
-	event_signal( 'EVENT_MANAGE_USER_CREATE', array( $t_user_id ) );
-
-	return $t_cookie_string;
+	return user_create(
+		$p_username,
+		$p_password,
+		$p_email,
+		$p_access_level,
+		$p_protected,
+		$p_enabled,
+		$p_realname,
+		$p_admin_name,
+		(bool)$p_enabled && (bool)$p_invite_emails
+	);
 }
 

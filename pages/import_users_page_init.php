@@ -8,6 +8,7 @@ require_once( 'core.php' );
 
 plugin_require_api( 'core/import_users_api.php' );
 
+auth_reauthenticate();
 access_ensure_global_level( ADMINISTRATOR );
 
 layout_page_header( plugin_lang_get( 'import_users' ) );
